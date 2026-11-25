@@ -133,7 +133,7 @@ func (f *RouterFactory) CreateRouters(rtConf *runtime.Configuration) (map[string
 
 	middlewaresTCPBuilder := tcpmiddleware.NewBuilder(rtConf.TCPMiddlewares)
 
-	rtTCPManager := tcprouter.NewManager(rtConf, svcTCPManager, middlewaresTCPBuilder, handlersNonTLS, handlersTLS, f.tlsManager, f.providersPrecedence)
+	rtTCPManager := tcprouter.NewManager(rtConf, svcTCPManager, middlewaresTCPBuilder, f.observabilityMgr, handlersNonTLS, handlersTLS, f.tlsManager, f.providersPrecedence)
 	rtTCPManager.SetTLSFallbackCaches(f.getTLSFallbackCaches(rtConf))
 	routersTCP := rtTCPManager.BuildHandlers(ctx, f.entryPointsTCP)
 

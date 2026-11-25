@@ -493,7 +493,7 @@ func TestRuntimeConfiguration(t *testing.T) {
 			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
 
 			routerManager := NewManager(conf, serviceManager, middlewaresBuilder,
-				nil, nil, tlsManager, nil)
+				nil, nil, nil, tlsManager, nil)
 
 			_ = routerManager.BuildHandlers(t.Context(), entryPoints)
 
@@ -587,7 +587,7 @@ func TestConflictingTLSOptions(t *testing.T) {
 
 			middlewaresBuilder := tcpmiddleware.NewBuilder(conf.TCPMiddlewares)
 
-			routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, tlsManager, nil)
+			routerManager := NewManager(conf, serviceManager, middlewaresBuilder, nil, nil, nil, tlsManager, nil)
 
 			handlers := routerManager.BuildHandlers(t.Context(), []string{"web"})
 
