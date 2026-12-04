@@ -134,8 +134,14 @@ func (f *RouterFactory) CreateRouters(rtConf *runtime.Configuration) (map[string
 	middlewaresTCPBuilder := tcpmiddleware.NewBuilder(rtConf.TCPMiddlewares)
 
 	rtTCPManager := tcprouter.NewManager(rtConf, svcTCPManager, middlewaresTCPBuilder, f.observabilityMgr, handlersNonTLS, handlersTLS, f.tlsManager, f.providersPrecedence)
-	rtTCPManager.SetTLSFallbackCaches(f.getTLSFallbackCaches(rtConf))
 	routersTCP := rtTCPManager.BuildHandlers(ctx, f.entryPointsTCP)
+
+	// Handler construction determines whether broken TCP routes can match connections.
+	for ep, cache := range f.getTLSFallbackCaches(rtConf) {
+		if r := routersTCP[ep]; r != nil {
+			r.SetTLSFallbackCache(cache)
+		}
+	}
 
 	for ep, r := range routersTCP {
 		if allowACMEByPass, ok := f.allowACMEByPass[ep]; ok && allowACMEByPass {
@@ -186,7 +192,7 @@ func tlsFallbackRouteSignature(rtConf *runtime.Configuration, entryPointName str
 			continue
 		}
 
-		parts = append(parts, fmt.Sprintf("tcp:%s:%s:%s:%d", routerName, routerConfig.Rule, routerConfig.RuleSyntax, routerConfig.Priority))
+		parts = append(parts, fmt.Sprintf("tcp:%s:%s:%s:%d:%s", routerName, routerConfig.Rule, routerConfig.RuleSyntax, routerConfig.Priority, routerConfig.Status))
 	}
 
 	for routerName, routerConfig := range rtConf.Routers {

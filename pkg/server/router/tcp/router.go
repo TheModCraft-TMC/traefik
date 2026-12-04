@@ -100,6 +100,11 @@ func NewRouter(providersPrecedence []string, fallbackCaches ...*TLSFallbackCache
 	}, nil
 }
 
+// SetTLSFallbackCache attaches routing decisions before the router starts serving connections.
+func (r *Router) SetTLSFallbackCache(cache *TLSFallbackCache) {
+	r.tlsFallbackCache = cache
+}
+
 // TLSFallbackCache stores TLS fallback routing decisions across router rebuilds.
 type TLSFallbackCache struct {
 	mu      sync.RWMutex
@@ -242,10 +247,13 @@ func (r *Router) ServeTCP(conn tcp.WriteCloser) {
 		return
 	}
 
-	tlsFallbackKey := r.tlsFallbackKey(hello, pConn.RemoteAddr())
-	if r.tlsFallbackForwarder != nil && r.isTLSFallbackCached(tlsFallbackKey) {
-		r.tlsFallbackForwarder.ServeTCP(pConn)
-		return
+	var tlsFallbackKey string
+	if r.tlsFallbackForwarder != nil {
+		tlsFallbackKey = r.tlsFallbackKey(hello, pConn.RemoteAddr())
+		if r.isTLSFallbackCached(tlsFallbackKey) {
+			r.tlsFallbackForwarder.ServeTCP(pConn)
+			return
+		}
 	}
 
 	// For real, the handler eventually used for HTTPS is (almost) always the same:

@@ -77,7 +77,13 @@ export const TopNav = ({ css, noHubButton = false }: { css?: CSS; noHubButton?: 
           <script src={scriptBlobUrl as string} type="module"></script>
         </Helmet>
       )}
-      <Flex as="nav" role="navigation" justify="space-between" align="center" css={{ mb: '$6', ...css }}>
+      <Flex
+        as="nav"
+        role="navigation"
+        justify="space-between"
+        align="center"
+        css={{ width: '100%', minWidth: 0, ...css }}
+      >
         <TopNavBarBackLink />
         <Flex gap={2} align="center">
           {displayUpgradeToHubButton && (

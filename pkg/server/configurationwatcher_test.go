@@ -118,52 +118,55 @@ func TestNewConfigurationWatcher(t *testing.T) {
 
 func TestWaitForRequiredProvider(t *testing.T) {
 	routinesPool := safe.NewPool(t.Context())
-
-	pvdAggregator := &mockProvider{
-		wait: 5 * time.Millisecond,
-	}
+	watcher := NewConfigurationWatcher(routinesPool, nil, []string{}, "required", false)
+	t.Cleanup(watcher.Stop)
+	t.Cleanup(routinesPool.Stop)
 
 	config := &dynamic.Configuration{
 		HTTP: th.BuildConfiguration(
 			th.WithRouters(th.WithRouter("foo", th.WithEntryPoints("ep"))),
-			th.WithServices(
-				th.WithService("bar", th.WithServiceServersLoadBalancer()),
-			),
+			th.WithServices(th.WithService("bar", th.WithServiceServersLoadBalancer())),
 		),
 	}
 
-	pvdAggregator.messages = append(pvdAggregator.messages, dynamic.Message{
-		ProviderName:  "mock",
-		Configuration: config,
-	})
+	published := make(chan dynamic.Configuration, 3)
+	watcher.AddListener(func(conf dynamic.Configuration) { published <- conf })
 
-	pvdAggregator.messages = append(pvdAggregator.messages, dynamic.Message{
-		ProviderName:  "required",
-		Configuration: config,
-	})
+	// Complete snapshots make the provider gate observable without coalescing or startup delays.
+	routinesPool.GoCtx(watcher.applyConfigurations)
+	sendConfig := func(configs dynamic.Configurations) {
+		t.Helper()
+		select {
+		case watcher.newConfigs <- configs.DeepCopy():
+		case <-time.After(5 * time.Second):
+			t.Fatal("configuration was not received")
+		}
+	}
+	receiveConfig := func() dynamic.Configuration {
+		t.Helper()
+		select {
+		case conf := <-published:
+			return conf
+		case <-time.After(5 * time.Second):
+			t.Fatal("configuration was not published")
+			return dynamic.Configuration{}
+		}
+	}
 
-	pvdAggregator.messages = append(pvdAggregator.messages, dynamic.Message{
-		ProviderName:  "mock2",
-		Configuration: config,
-	})
+	sendConfig(dynamic.Configurations{"mock": config})
+	sendConfig(dynamic.Configurations{"mock": config, "required": config})
+	first := receiveConfig()
+	assert.Contains(t, first.HTTP.Routers, "foo@required")
+	assert.NotContains(t, first.HTTP.Routers, "foo@mock2")
 
-	watcher := NewConfigurationWatcher(routinesPool, pvdAggregator, []string{}, "required", false)
+	sendConfig(dynamic.Configurations{"mock": config, "required": config, "mock2": config})
+	second := receiveConfig()
+	assert.Contains(t, second.HTTP.Routers, "foo@required")
+	assert.Contains(t, second.HTTP.Routers, "foo@mock2")
 
-	publishedConfigCount := 0
-	watcher.AddListener(func(_ dynamic.Configuration) {
-		publishedConfigCount++
-	})
-
-	watcher.Start()
-
-	t.Cleanup(watcher.Stop)
-	t.Cleanup(routinesPool.Stop)
-
-	// give some time so that the configuration can be processed
-	time.Sleep(20 * time.Millisecond)
-
-	// after 20 milliseconds we should have 2 configs published
-	assert.Equal(t, 2, publishedConfigCount, "times configs were published")
+	routinesPool.Stop()
+	close(published)
+	assert.Empty(t, published)
 }
 
 func TestIgnoreTransientConfiguration(t *testing.T) {
@@ -522,8 +525,8 @@ func TestListenProvidersIgnoreSameConfig(t *testing.T) {
 	// those transient configurations will be ignored if they are sent in a time frame
 	// lower than the provider throttle duration.
 	pvd := &mockProvider{
-		wait:             1 * time.Microsecond, // Enqueue them fast
-		throttleDuration: time.Millisecond,
+		wait:             -time.Nanosecond, // Avoid OS timer granularity splitting the burst.
+		throttleDuration: 100 * time.Millisecond,
 		first:            make(chan struct{}),
 		messages: []dynamic.Message{
 			{ProviderName: "mock", Configuration: configuration},
@@ -561,7 +564,8 @@ func TestListenProvidersIgnoreSameConfig(t *testing.T) {
 	t.Cleanup(routinesPool.Stop)
 
 	// Wait long enough
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(3 * pvd.throttleDuration)
+	routinesPool.Stop()
 
 	expected := dynamic.Configuration{
 		HTTP: th.BuildConfiguration(
@@ -680,8 +684,9 @@ func TestListenProvidersIgnoreIntermediateConfigs(t *testing.T) {
 	}
 
 	pvd := &mockProvider{
-		wait:             10 * time.Microsecond, // Enqueue them fast
-		throttleDuration: 10 * time.Millisecond,
+		wait:             -time.Nanosecond, // Avoid OS timer granularity splitting the burst.
+		throttleDuration: 100 * time.Millisecond,
+		first:            make(chan struct{}),
 		messages: []dynamic.Message{
 			{ProviderName: "mock", Configuration: configuration},
 			{ProviderName: "mock", Configuration: transientConfiguration},
@@ -698,9 +703,11 @@ func TestListenProvidersIgnoreIntermediateConfigs(t *testing.T) {
 
 	var configurationReloads int
 	var lastConfig dynamic.Configuration
+	var once sync.Once
 	watcher.AddListener(func(conf dynamic.Configuration) {
 		configurationReloads++
 		lastConfig = conf
+		once.Do(func() { pvd.first <- struct{}{} })
 	})
 
 	watcher.Start()
@@ -709,7 +716,8 @@ func TestListenProvidersIgnoreIntermediateConfigs(t *testing.T) {
 	t.Cleanup(routinesPool.Stop)
 
 	// Wait long enough
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(3 * pvd.throttleDuration)
+	routinesPool.Stop()
 
 	expected := dynamic.Configuration{
 		HTTP: th.BuildConfiguration(

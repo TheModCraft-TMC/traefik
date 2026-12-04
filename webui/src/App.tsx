@@ -19,9 +19,7 @@ export const DARK_THEME = darkTheme('blue')
 
 // TODO: Restore the loader.
 const PageLoader = () => (
-  <Page>
-    <Box css={{ position: 'absolute', top: 0, left: 0, right: 0 }}>{/*<Loading />*/}</Box>
-  </Page>
+  <Box css={{ position: 'absolute', top: 0, left: 0, right: 0 }}>{/*<Loading />*/}</Box>
 )
 
 const ScrollToTop = () => {

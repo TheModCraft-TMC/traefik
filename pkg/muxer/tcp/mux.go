@@ -41,7 +41,9 @@ func NewConnData(serverName string, remoteAddr net.Addr, alpnProtos []string) (C
 
 // Muxer defines a muxer that handles TCP routing with rules.
 type Muxer struct {
-	routes routes
+	routes      routes
+	exactRoutes map[string]*route
+	otherRoutes routes
 
 	parser              predicate.Parser
 	parserV2            predicate.Parser
@@ -83,10 +85,26 @@ func NewMuxer(providersPrecedence []string) (*Muxer, error) {
 // Match returns the handler of the first route matching the connection metadata,
 // and whether the match is exactly from the rule HostSNI(*).
 func (m *Muxer) Match(meta ConnData) (tcp.Handler, bool) {
-	for _, route := range m.routes {
+	candidate := m.exactRoutes[meta.serverName]
+	// EqualFold also recognizes Unicode equivalents of ASCII host characters.
+	if candidate == nil && !muxer.IsASCII(meta.serverName) {
+		for _, route := range m.routes {
+			if route.matchers.match(meta) {
+				return route.handler, route.catchAll
+			}
+		}
+		return nil, false
+	}
+	for _, route := range m.otherRoutes {
+		if candidate != nil && route.order > candidate.order {
+			break
+		}
 		if route.matchers.match(meta) {
 			return route.handler, route.catchAll
 		}
+	}
+	if candidate != nil {
+		return candidate.handler, candidate.catchAll
 	}
 
 	return nil, false
@@ -166,9 +184,30 @@ func (m *Muxer) AddRoute(rule string, syntax string, priority int, providerName 
 		priority:         priority,
 		providerPriority: slices.Index(m.providersPrecedence, providerName),
 	}
+	if syntax != "v2" && !ruleTree.Not && strings.EqualFold(ruleTree.Matcher, "HostSNI") &&
+		len(ruleTree.Value) == 1 && !strings.Contains(ruleTree.Value[0], "*") {
+		newRoute.exactHost = strings.ToLower(strings.TrimSuffix(ruleTree.Value[0], "."))
+	}
 	m.routes = append(m.routes, newRoute)
 
 	sort.Sort(m.routes)
+
+	// Index only complete exact-host rules; compound rules still run in priority order.
+	if m.exactRoutes == nil {
+		m.exactRoutes = make(map[string]*route)
+	}
+	clear(m.exactRoutes)
+	m.otherRoutes = m.otherRoutes[:0]
+	for i, route := range m.routes {
+		route.order = i
+		if route.exactHost == "" {
+			m.otherRoutes = append(m.otherRoutes, route)
+			continue
+		}
+		if _, exists := m.exactRoutes[route.exactHost]; !exists {
+			m.exactRoutes[route.exactHost] = route
+		}
+	}
 
 	return nil
 }
@@ -235,6 +274,8 @@ func (r routes) Less(i, j int) bool {
 // route holds the matchers to match TCP route,
 // and the handler that will serve the connection.
 type route struct {
+	exactHost string
+	order     int
 	// matchers tree structure reflecting the rule.
 	matchers matchersTree
 	// handler responsible for handling the route.

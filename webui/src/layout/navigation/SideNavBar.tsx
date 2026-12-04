@@ -18,7 +18,7 @@ import { useWindowSize } from 'usehooks-ts'
 
 import Container from '../Container'
 
-import { LAPTOP_BP } from '.'
+import { LAPTOP_BP } from './constants'
 
 import IconButton from 'components/buttons/IconButton'
 import Logo from 'components/icons/Logo'
@@ -31,10 +31,27 @@ import ApimDemoNavMenu from 'pages/hub-demo/HubDemoNav'
 import { Route, ROUTES } from 'routes'
 
 const NavigationDrawer = styled(Flex, {
+  position: 'relative',
   width: '100%',
   maxWidth: '100%',
   height: 64,
   p: 0,
+  overflow: 'hidden',
+  border: '1px solid var(--app-shell-border)',
+  borderRadius: 'var(--app-shell-radius)',
+  background: 'var(--app-shell-glass)',
+  boxShadow: 'var(--app-shell-shadow)',
+  backdropFilter: 'blur(28px) saturate(160%)',
+  WebkitBackdropFilter: 'blur(28px) saturate(160%)',
+
+  '&::before': {
+    position: 'absolute',
+    inset: 0,
+    borderRadius: 'inherit',
+    background: 'var(--app-shell-highlight)',
+    pointerEvents: 'none',
+    content: '""',
+  },
   variants: {
     elevation: elevationVariants,
   },
@@ -165,8 +182,7 @@ export const SideNav = ({
       data-collapsed={isExpanded && isSmallAndResponsive}
       css={{
         width: 264,
-        height: '100vh',
-        position: 'fixed',
+        height: '100%',
         [`@media (max-width:${LAPTOP_BP}px)`]: isResponsive
           ? {
               width: 64,
@@ -189,6 +205,7 @@ export const SideNav = ({
         css={{
           display: 'none',
           position: 'absolute',
+          zIndex: 2,
           top: 3,
           right: isExpanded ? 12 : 4,
           color: '$hiContrast',
@@ -200,7 +217,9 @@ export const SideNav = ({
       />
       <Container
         css={{
-          overflow: 'auto',
+          height: '100%',
+          minHeight: 0,
+          overflow: 'hidden',
           p: '$3',
           m: 0,
           flexDirection: 'column',
@@ -217,6 +236,7 @@ export const SideNav = ({
             mb: dashboardName && !isSmallAndResponsive ? '$2' : '$6',
             textDecoration: 'none',
             height: 'fit-content',
+            flexShrink: 0,
             pl: '$3',
             [`@media (max-width:${LAPTOP_BP}px)`]: isResponsive
               ? { mt: '$4', px: 0, justifyContent: 'center' }
@@ -231,66 +251,88 @@ export const SideNav = ({
           )}
         </Flex>
         {!isSmallAndResponsive && !!dashboardName && <InstanceBadge />}
-        {ROUTES.map((section, index) => (
-          <Flex
-            key={`nav-section-${index}`}
-            direction="column"
-            gap="1"
-            css={{
-              '&:not(:last-child)': {
-                borderTop: section.sectionLabel ? '1px solid $colors$tableRowBorder' : undefined,
-                mb: '$3',
-                pt: section.sectionLabel ? '$3' : undefined,
-              },
-            }}
-          >
-            {section.sectionLabel && (
-              <Text
-                css={{
-                  fontWeight: 600,
-                  color: '$grayBlue9',
-                  mb: '$2',
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.2,
-                  ml: 15,
-                  [`@media (max-width:${LAPTOP_BP}px)`]: isResponsive ? { display: 'none' } : undefined,
-                }}
-              >
-                {section.sectionLabel}
-              </Text>
-            )}
-            {section.items.map((item, idx) => (
-              <BasicNavigationItem
-                key={`nav-section-${index}-${idx}`}
-                route={item}
-                count={totalValueByPath[item.path]}
-                isSmallScreen={isSmallScreen}
-                isExpanded={isExpanded}
-                onSidePanelToggle={onSidePanelToggle}
-              />
-            ))}
-          </Flex>
-        ))}
-        <Flex direction="column" css={{ borderTop: '1px solid $colors$tableRowBorder', borderRadius: 0, py: '$3' }}>
-          <NavigationLink
-            startAdornment={<PluginsIcon />}
-            css={{
-              mt: '$3',
-              whiteSpace: 'nowrap',
-            }}
-            href="https://plugins.traefik.io/"
-            target="_blank"
-          >
-            {!isSmallScreen || isExpanded ? 'Plugins' : ''}
-          </NavigationLink>
-        </Flex>
+        <Flex
+          direction="column"
+          css={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            scrollbarColor: 'var(--app-shell-scrollbar) transparent',
+            scrollbarWidth: 'thin',
+            '&::-webkit-scrollbar': {
+              width: 6,
+            },
+            '&::-webkit-scrollbar-track': {
+              background: 'transparent',
+            },
+            '&::-webkit-scrollbar-thumb': {
+              borderRadius: 999,
+              background: 'var(--app-shell-scrollbar)',
+            },
+          }}
+        >
+          {ROUTES.map((section, index) => (
+            <Flex
+              key={`nav-section-${index}`}
+              direction="column"
+              gap="1"
+              css={{
+                '&:not(:last-child)': {
+                  borderTop: section.sectionLabel ? '1px solid $colors$tableRowBorder' : undefined,
+                  mb: '$3',
+                  pt: section.sectionLabel ? '$3' : undefined,
+                },
+              }}
+            >
+              {section.sectionLabel && (
+                <Text
+                  css={{
+                    fontWeight: 600,
+                    color: '$grayBlue9',
+                    mb: '$2',
+                    textTransform: 'uppercase',
+                    letterSpacing: 0.2,
+                    ml: 15,
+                    [`@media (max-width:${LAPTOP_BP}px)`]: isResponsive ? { display: 'none' } : undefined,
+                  }}
+                >
+                  {section.sectionLabel}
+                </Text>
+              )}
+              {section.items.map((item, idx) => (
+                <BasicNavigationItem
+                  key={`nav-section-${index}-${idx}`}
+                  route={item}
+                  count={totalValueByPath[item.path]}
+                  isSmallScreen={isSmallScreen}
+                  isExpanded={isExpanded}
+                  onSidePanelToggle={onSidePanelToggle}
+                />
+              ))}
+            </Flex>
+          ))}
+          <Flex direction="column" css={{ borderTop: '1px solid $colors$tableRowBorder', borderRadius: 0, py: '$3' }}>
+            <NavigationLink
+              startAdornment={<PluginsIcon />}
+              css={{
+                mt: '$3',
+                whiteSpace: 'nowrap',
+              }}
+              href="https://plugins.traefik.io/"
+              target="_blank"
+            >
+              {!isSmallScreen || isExpanded ? 'Plugins' : ''}
+            </NavigationLink>
 
-        <ApimDemoNavMenu
-          isResponsive={isResponsive}
-          isSmallScreen={isSmallScreen}
-          isExpanded={isExpanded}
-          onSidePanelToggle={onSidePanelToggle}
-        />
+          </Flex>
+
+          <ApimDemoNavMenu
+            isResponsive={isResponsive}
+            isSmallScreen={isSmallScreen}
+            isExpanded={isExpanded}
+            onSidePanelToggle={onSidePanelToggle}
+          />
+        </Flex>
       </Container>
     </NavigationDrawer>
   )

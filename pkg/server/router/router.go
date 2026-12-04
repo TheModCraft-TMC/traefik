@@ -333,7 +333,7 @@ func (m *Manager) addFallbackHTTPHandler(ctx context.Context, entryPointName, ro
 		config = *routerConfig.Observability
 	}
 
-	observabilityChain := m.observabilityMgr.BuildEPChain(ctx, entryPointName, strings.HasSuffix(routerConfig.Service, "@internal"), config)
+	observabilityChain := m.observabilityMgr.BuildEPChain(ctx, entryPointName, strings.HasSuffix(routerConfig.Service, "@internal"), config, routerConfig.Metadata)
 	handler, err = observabilityChain.Then(handler)
 	if err != nil {
 		return err

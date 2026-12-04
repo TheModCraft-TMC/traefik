@@ -484,7 +484,9 @@ func Test_denyConnect(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
+			var nextCalled bool
 			handler := denyConnect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				nextCalled = true
 				w.WriteHeader(http.StatusOK)
 			}))
 
@@ -495,6 +497,7 @@ func Test_denyConnect(t *testing.T) {
 			handler.ServeHTTP(res, req)
 
 			assert.Equal(t, test.wantStatus, res.Code)
+			assert.Equal(t, test.method != http.MethodConnect, nextCalled)
 		})
 	}
 }

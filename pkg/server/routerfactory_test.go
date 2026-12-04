@@ -89,6 +89,84 @@ func TestTLSFallbackCachesReload(t *testing.T) {
 	}
 }
 
+func TestTLSFallbackCachesTCPHandlerRecovery(t *testing.T) {
+	testCases := []struct {
+		desc        string
+		breakConfig func(*dynamic.TCPConfiguration, map[string]*dynamic.TCPServersTransport)
+	}{
+		{
+			desc: "missing service",
+			breakConfig: func(conf *dynamic.TCPConfiguration, _ map[string]*dynamic.TCPServersTransport) {
+				delete(conf.Services, "backend@file")
+			},
+		},
+		{
+			desc: "broken service",
+			breakConfig: func(conf *dynamic.TCPConfiguration, _ map[string]*dynamic.TCPServersTransport) {
+				conf.Services["backend@file"].Weighted = &dynamic.TCPWeightedRoundRobin{}
+			},
+		},
+		{
+			desc: "missing middleware",
+			breakConfig: func(conf *dynamic.TCPConfiguration, _ map[string]*dynamic.TCPServersTransport) {
+				delete(conf.Middlewares, "limit@file")
+			},
+		},
+		{
+			desc: "missing transport",
+			breakConfig: func(_ *dynamic.TCPConfiguration, transports map[string]*dynamic.TCPServersTransport) {
+				delete(transports, "backend@file")
+			},
+		},
+	}
+
+	for _, test := range testCases {
+		t.Run(test.desc, func(t *testing.T) {
+			t.Parallel()
+
+			staticConfig := static.Configuration{EntryPoints: map[string]*static.EntryPoint{"websecure": {}, "other": {}}}
+			transportManager := service.NewTransportManager(nil)
+			transportManager.Update(map[string]*dynamic.ServersTransport{"default@internal": {}})
+			managerFactory := service.NewManagerFactory(staticConfig, nil, nil, transportManager, proxyBuilderMock{}, nil, nil)
+			dialerManager := tcp.NewDialerManager(nil)
+			factory, err := NewRouterFactory(staticConfig, managerFactory, tls.NewManager(nil), nil, nil, dialerManager)
+			require.NoError(t, err)
+			t.Cleanup(func() { factory.cancelPrevState() })
+
+			config := &dynamic.TCPConfiguration{
+				Routers: map[string]*dynamic.TCPRouter{
+					"explicit@file": {EntryPoints: []string{"websecure"}, Rule: "HostSNI(`example.com`)", Service: "backend@file", Middlewares: []string{"limit@file"}, TLS: &dynamic.RouterTCPTLSConfig{Passthrough: true}},
+				},
+				Services: map[string]*dynamic.TCPService{
+					"backend@file": {LoadBalancer: &dynamic.TCPServersLoadBalancer{ServersTransport: "backend@file", Servers: []dynamic.TCPServer{{Address: "127.0.0.1:9000"}}}},
+				},
+				Middlewares: map[string]*dynamic.TCPMiddleware{
+					"limit@file": {InFlightConn: &dynamic.TCPInFlightConn{Amount: 10}},
+				},
+			}
+			transports := map[string]*dynamic.TCPServersTransport{"backend@file": {}}
+			broken := config.DeepCopy()
+			test.breakConfig(broken, transports)
+			dialerManager.Update(transports)
+			brokenRuntime := runtime.NewConfig(dynamic.Configuration{TCP: broken})
+			factory.CreateRouters(brokenRuntime)
+			require.Equal(t, runtime.StatusDisabled, brokenRuntime.TCPRouters["explicit@file"].Status)
+			before, other := factory.tlsFallbackCaches["websecure"], factory.tlsFallbackCaches["other"]
+
+			dialerManager.Update(map[string]*dynamic.TCPServersTransport{"backend@file": {}})
+			recovered := runtime.NewConfig(dynamic.Configuration{TCP: config.DeepCopy()})
+			factory.CreateRouters(recovered)
+			require.Equal(t, runtime.StatusEnabled, recovered.TCPRouters["explicit@file"].Status)
+			assert.NotSame(t, before, factory.tlsFallbackCaches["websecure"])
+			assert.Same(t, other, factory.tlsFallbackCaches["other"])
+
+			current := factory.tlsFallbackCaches["websecure"]
+			factory.CreateRouters(runtime.NewConfig(dynamic.Configuration{TCP: config.DeepCopy()}))
+			assert.Same(t, current, factory.tlsFallbackCaches["websecure"])
+		})
+	}
+}
+
 func TestReuseService(t *testing.T) {
 	testServer := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		rw.WriteHeader(http.StatusOK)
